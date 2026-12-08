@@ -1,66 +1,21 @@
 
-name: Build APK
-
-on:
-  push:
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Check project files
-        run: |
-          echo "Repository files:"
-          ls -la
-          echo "Searching for Gradle files:"
-          find . -maxdepth 3 \( -name "gradlew" -o -name "build.gradle" -o -name "build.gradle.kts" \)
-
       - name: Build APK
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon
-          elif [ -f "./app/gradlew" ]; then
-            cd app
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --no-daemon
-          else
-            echo "ERROR: Gradle wrapper not found. Check the project structure."
+          PROJECT_DIR=$(find . -maxdepth 5 -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            -printf '%h\n' | head -1)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: No Gradle settings file found."
+            find . -maxdepth 4 -type f
             exit 1
           fi
 
-      - name: Find generated APK
-        run: |
-          find . -type f -name "*.apk" -print
-          test -n "$(find . -type f -name "*.apk" -print -quit)"
+          echo "Gradle project found at: $PROJECT_DIR"
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Android-APK
-          path: "**/build/outputs/apk/**/*.apk"
-          if-no-files-found: error
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Android APK Build ${{ github.run_number }}
-          files: "**/build/outputs/apk/**/*.apk"
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            chmod +x "$PROJECT_DIR/gradlew"
+            "$PROJECT_DIR/gradlew" -p "$PROJECT_DIR" assembleDebug --no-daemon
+          else
+            gradle -p "$PROJECT_DIR" assembleDebug --no-daemon
+          fi
