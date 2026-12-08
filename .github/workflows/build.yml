@@ -1,17 +1,51 @@
 
-      - name: Build APK
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Find Gradle project
+        id: project
+        shell: bash
         run: |
           PROJECT_DIR=$(find . -maxdepth 5 -type f \
             \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
             -printf '%h\n' | head -1)
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: No Gradle settings file found."
+            echo "No Gradle settings file found."
             find . -maxdepth 4 -type f
             exit 1
           fi
 
-          echo "Gradle project found at: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found project: $PROJECT_DIR"
+
+      - name: Build APK
+        shell: bash
+        run: |
+          PROJECT_DIR="${{ steps.project.outputs.project_dir }}"
 
           if [ -f "$PROJECT_DIR/gradlew" ]; then
             chmod +x "$PROJECT_DIR/gradlew"
@@ -19,3 +53,10 @@
           else
             gradle -p "$PROJECT_DIR" assembleDebug --no-daemon
           fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-APK
+          path: "**/build/outputs/apk/**/*.apk"
+          if-no-files-found: error
