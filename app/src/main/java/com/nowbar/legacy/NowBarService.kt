@@ -116,6 +116,7 @@ class NowBarService : Service() {
     }
 
     private fun maybeShow() {
+        if (!Cfg.b(this, "aod_enabled", true)) return
         if (Session.suppress) return
         if (!Prefs.enabled(this)) return
         if (!Settings.canDrawOverlays(this)) return   // Android 10 background-activity-start exemption

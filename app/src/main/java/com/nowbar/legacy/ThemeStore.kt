@@ -1,8 +1,10 @@
 package com.nowbar.legacy
 
+import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -10,6 +12,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import java.io.File
+import java.io.FileOutputStream
 
 class Preset(val name: String, val bg1: Int, val bg2: Int, val text: Int, val accent: Int, val pill: Int)
 
@@ -41,13 +44,11 @@ object ThemeStore {
         if (Cfg.i(c, "bg_type", 0) == 1) GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(bg1(c), bg2(c)))
         else ColorDrawable(bg1(c))
 
-    /** Pill colour with the user's opacity applied. */
     fun pillColor(c: Context): Int {
         val a = Cfg.i(c, "pill_alpha", 90) * 255 / 100
         return (pillBase(c) and 0x00FFFFFF) or (a shl 24)
     }
 
-    /** Dark text on light pills, light text on dark pills. */
     fun pillText(c: Context): Int {
         val p = pillBase(c)
         val l = 0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)
@@ -63,8 +64,9 @@ object ThemeStore {
     }
 
     fun imageFile(c: Context) = File(c.filesDir, "bg.jpg")
+    fun videoFile(c: Context) = File(c.filesDir, "bg_video.mp4")
 
-    /** Copies a picked picture into app storage (scaled down) so it keeps working without URI permissions. */
+    /** Imports a still image and keeps a private app copy so the AOD does not depend on URI grants. */
     fun importImage(c: Context, uri: Uri): Boolean {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -74,6 +76,61 @@ object ThemeStore {
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             val bmp = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return false
             imageFile(c).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            videoFile(c).delete()
+            Cfg.set(c, "bg_type", 2)
+            true
+        } catch (e: Exception) { false }
+    }
+
+    /** Imports a muted looping-video source; limit the private copy to 100 MB for older phones. */
+    fun importVideo(c: Context, uri: Uri): Boolean {
+        return try {
+            val input = c.contentResolver.openInputStream(uri) ?: return false
+            val temp = File(c.filesDir, "bg_video.tmp")
+            var total = 0L
+            input.use { source ->
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = source.read(buffer)
+                        if (n < 0) break
+                        total += n
+                        if (total > 100L * 1024L * 1024L) { temp.delete(); return false }
+                        output.write(buffer, 0, n)
+                    }
+                }
+            }
+            if (total == 0L) { temp.delete(); return false }
+            if (!temp.renameTo(videoFile(c))) {
+                temp.copyTo(videoFile(c), overwrite = true)
+                temp.delete()
+            }
+            imageFile(c).delete()
+            Cfg.set(c, "bg_type", 3)
+            true
+        } catch (e: Exception) {
+            File(c.filesDir, "bg_video.tmp").delete()
+            false
+        }
+    }
+
+    /**
+     * Android does not expose another app's live-wallpaper animation as a drawable/video surface.
+     * This saves the currently visible system wallpaper as a still-image snapshot.
+     */
+    fun importCurrentWallpaper(c: Context): Boolean {
+        return try {
+            val drawable = WallpaperManager.getInstance(c).drawable ?: return false
+            val metrics = c.resources.displayMetrics
+            val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: metrics.widthPixels
+            val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: metrics.heightPixels
+            val scale = minOf(1f, 1600f / maxOf(w, h))
+            val bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            FileOutputStream(imageFile(c)).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            videoFile(c).delete()
             Cfg.set(c, "bg_type", 2)
             true
         } catch (e: Exception) { false }

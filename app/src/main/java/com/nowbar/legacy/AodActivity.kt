@@ -13,15 +13,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import kotlin.random.Random
 
 /**
@@ -30,13 +34,19 @@ import kotlin.random.Random
  * Samsung lock screen is right behind it. "Open" on a pill item goes through the system's own unlock prompt.
  */
 class AodActivity : Activity() {
-    companion object { @Volatile var alive = false }
+    companion object {
+        @Volatile var alive = false
+        const val ACTION_DISABLE = "com.nowbar.legacy.action.DISABLE_AOD"
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var content: LinearLayout
     private var pill: NowBarView? = null
     private var pillWrap: FrameLayout? = null
     private var thought: TextView? = null
+    private var backgroundVideo: VideoView? = null
+    private var videoReady = false
+    private var leavingToLockScreen = false
     private val stateListener: () -> Unit = { refreshPill() }
 
     private val closer = object : BroadcastReceiver() {
@@ -80,8 +90,30 @@ class AodActivity : Activity() {
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
 
         val root = FrameLayout(this)
+        val bgType = Cfg.i(this, "bg_type", 0)
         val img = ThemeStore.imageFile(this)
-        if (Cfg.i(this, "bg_type", 0) == 2 && img.exists()) {
+        val video = ThemeStore.videoFile(this)
+        if (bgType == 3 && video.exists()) {
+            val vv = VideoView(this)
+            vv.isClickable = false
+            vv.isFocusable = false
+            vv.setVideoPath(video.absolutePath)
+            vv.setOnPreparedListener { player ->
+                player.isLooping = true
+                player.setVolume(0f, 0f)
+                videoReady = true
+                player.start()
+            }
+            vv.setOnErrorListener { _, _, _ ->
+                Toast.makeText(applicationContext, "This video format could not be played. Try an MP4 video.", Toast.LENGTH_LONG).show()
+                false
+            }
+            backgroundVideo = vv
+            root.addView(vv, FrameLayout.LayoutParams(match, match))
+            val dim = View(this)
+            dim.setBackgroundColor((Cfg.i(this, "img_dim", 35) * 255 / 100) shl 24)
+            root.addView(dim, FrameLayout.LayoutParams(match, match))
+        } else if ((bgType == 2 || bgType == 3) && img.exists()) {
             val iv = ImageView(this)
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.setImageBitmap(BitmapFactory.decodeFile(img.path))
@@ -176,11 +208,43 @@ class AodActivity : Activity() {
             root.addView(credit, lp)
         }
 
-        root.setOnClickListener { if (pill?.expanded == true) pill?.collapse() else exit() }
+        // A simple upward gesture hands control back to Samsung's genuine secure lock screen.
+        val gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (pill?.expanded == true) pill?.collapse() else showSystemLockScreen()
+                return true
+            }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 != null && e1.y - e2.y > dp(70) && kotlin.math.abs(velocityY) > dp(250)) {
+                    showSystemLockScreen()
+                    return true
+                }
+                return false
+            }
+        })
+        root.setOnTouchListener { _, event -> gesture.onTouchEvent(event) }
+
+        val lockHint = TextView(this)
+        lockHint.text = "↑  Swipe up for lock screen"
+        lockHint.textSize = 13f
+        lockHint.gravity = Gravity.CENTER
+        lockHint.setTextColor((fgColor and 0x00FFFFFF) or (0xB8 shl 24))
+        lockHint.setPadding(dp(18), dp(10), dp(18), dp(10))
+        lockHint.setOnClickListener { showSystemLockScreen() }
+        val hintLp = FrameLayout.LayoutParams(wrap, wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        hintLp.bottomMargin = dp(34)
+        root.addView(lockHint, hintLp)
+
+        root.alpha = 0f
         setContentView(root)
+        // Soft fade-in and slight upward settle when the AOD appears.
+        root.animate().alpha(1f).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+        content.translationY = dp(16).toFloat()
+        content.animate().translationY(0f).setDuration(360).setInterpolator(DecelerateInterpolator()).start()
 
         registerReceiver(closer, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT); addAction(ACTION_DISABLE)
         })
 
         showThought(false)
@@ -193,9 +257,21 @@ class AodActivity : Activity() {
     override fun onStart() { super.onStart(); NowBarState.addListener(stateListener); refreshPill() }
     override fun onStop() { NowBarState.removeListener(stateListener); super.onStop() }
 
+    override fun onPause() {
+        backgroundVideo?.pause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (videoReady) backgroundVideo?.start()
+    }
+
     override fun onDestroy() {
         alive = false
         handler.removeCallbacksAndMessages(null)
+        backgroundVideo?.stopPlayback()
+        backgroundVideo = null
         try { unregisterReceiver(closer) } catch (e: IllegalArgumentException) {}
         super.onDestroy()
     }
@@ -203,6 +279,20 @@ class AodActivity : Activity() {
     override fun onBackPressed() { exit() }
 
     private fun exit() { Session.suppress = true; finish() }
+
+    /** Finishes only this AOD window; Android's real PIN/pattern/fingerprint keyguard remains underneath. */
+    private fun showSystemLockScreen() {
+        if (leavingToLockScreen || isFinishing) return
+        leavingToLockScreen = true
+        Session.suppress = true
+        // Animate the AOD upward, then reveal Samsung's genuine secure keyguard.
+        window.decorView.animate().translationY(-window.decorView.height.toFloat())
+            .alpha(0f)
+            .setDuration(230)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { finish() }
+            .start()
+    }
 
     private fun refreshPill() {
         val p = pill ?: return
