@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import kotlin.random.Random
 
 /**
@@ -37,6 +38,8 @@ class AodActivity : Activity() {
     private var pill: NowBarView? = null
     private var pillWrap: FrameLayout? = null
     private var thought: TextView? = null
+    private var backgroundVideo: VideoView? = null
+    private var videoReady = false
     private val stateListener: () -> Unit = { refreshPill() }
 
     private val closer = object : BroadcastReceiver() {
@@ -80,8 +83,30 @@ class AodActivity : Activity() {
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
 
         val root = FrameLayout(this)
+        val bgType = Cfg.i(this, "bg_type", 0)
         val img = ThemeStore.imageFile(this)
-        if (Cfg.i(this, "bg_type", 0) == 2 && img.exists()) {
+        val video = ThemeStore.videoFile(this)
+        if (bgType == 3 && video.exists()) {
+            val vv = VideoView(this)
+            vv.isClickable = false
+            vv.isFocusable = false
+            vv.setVideoPath(video.absolutePath)
+            vv.setOnPreparedListener { player ->
+                player.isLooping = true
+                player.setVolume(0f, 0f)
+                videoReady = true
+                player.start()
+            }
+            vv.setOnErrorListener { _, _, _ ->
+                Toast.makeText(applicationContext, "This video format could not be played. Try an MP4 video.", Toast.LENGTH_LONG).show()
+                false
+            }
+            backgroundVideo = vv
+            root.addView(vv, FrameLayout.LayoutParams(match, match))
+            val dim = View(this)
+            dim.setBackgroundColor((Cfg.i(this, "img_dim", 35) * 255 / 100) shl 24)
+            root.addView(dim, FrameLayout.LayoutParams(match, match))
+        } else if ((bgType == 2 || bgType == 3) && img.exists()) {
             val iv = ImageView(this)
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.setImageBitmap(BitmapFactory.decodeFile(img.path))
@@ -193,9 +218,21 @@ class AodActivity : Activity() {
     override fun onStart() { super.onStart(); NowBarState.addListener(stateListener); refreshPill() }
     override fun onStop() { NowBarState.removeListener(stateListener); super.onStop() }
 
+    override fun onPause() {
+        backgroundVideo?.pause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (videoReady) backgroundVideo?.start()
+    }
+
     override fun onDestroy() {
         alive = false
         handler.removeCallbacksAndMessages(null)
+        backgroundVideo?.stopPlayback()
+        backgroundVideo = null
         try { unregisterReceiver(closer) } catch (e: IllegalArgumentException) {}
         super.onDestroy()
     }
