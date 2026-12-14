@@ -34,7 +34,10 @@ import kotlin.random.Random
  * Samsung lock screen is right behind it. "Open" on a pill item goes through the system's own unlock prompt.
  */
 class AodActivity : Activity() {
-    companion object { @Volatile var alive = false }
+    companion object {
+        @Volatile var alive = false
+        const val ACTION_DISABLE = "com.nowbar.legacy.action.DISABLE_AOD"
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var content: LinearLayout
@@ -241,7 +244,7 @@ class AodActivity : Activity() {
         content.animate().translationY(0f).setDuration(360).setInterpolator(DecelerateInterpolator()).start()
 
         registerReceiver(closer, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT); addAction(ACTION_DISABLE)
         })
 
         showThought(false)
