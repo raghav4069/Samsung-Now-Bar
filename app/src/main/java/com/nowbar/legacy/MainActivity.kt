@@ -139,6 +139,11 @@ class MainActivity : Activity() {
         val a = this
         with(ui) {
             p.addView(card("Status") {
+                toggle("AOD", Cfg.b(a, "aod_enabled", true)) { on ->
+                    Cfg.set(a, "aod_enabled", on)
+                    if (!on) a.sendBroadcast(Intent(AodActivity.ACTION_DISABLE))
+                }
+                note("AOD controls automatic and manual clock display. Off stops the AOD; on allows it on supported locked-screen wakes.")
                 toggle("Now Bar service", Prefs.enabled(a)) { on ->
                     Prefs.setEnabled(a, on)
                     if (on) NowBarService.start(a) else NowBarService.stop(a)
