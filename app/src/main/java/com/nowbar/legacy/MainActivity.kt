@@ -144,6 +144,7 @@ class MainActivity : Activity() {
                     if (!on) a.sendBroadcast(Intent(AodActivity.ACTION_DISABLE))
                 }
                 note("AOD controls automatic and manual clock display. Off stops the AOD; on allows it on supported locked-screen wakes.")
+                note("Quick Settings tile: swipe down twice, tap Edit (pencil), find AOD, then drag it into your Control Center.")
                 toggle("Now Bar service", Prefs.enabled(a)) { on ->
                     Prefs.setEnabled(a, on)
                     if (on) NowBarService.start(a) else NowBarService.stop(a)
