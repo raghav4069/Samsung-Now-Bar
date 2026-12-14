@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private var etThought: EditText? = null
     private val reqImg = 11
     private val reqTxt = 12
+    private val reqVideo = 13
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +87,9 @@ class MainActivity : Activity() {
         } else if (requestCode == reqTxt) {
             val n = Thoughts.importFile(this, uri)
             Toast.makeText(this, "Imported $n thoughts", Toast.LENGTH_SHORT).show()
+        } else if (requestCode == reqVideo) {
+            val ok = ThemeStore.importVideo(this, uri)
+            Toast.makeText(this, if (ok) "Live video background set" else "Could not import video (maximum 100 MB; try MP4)", Toast.LENGTH_LONG).show()
         }
         render()
     }
@@ -310,8 +314,8 @@ class MainActivity : Activity() {
             })
             p.addView(card("Background") {
                 val t = Cfg.i(a, "bg_type", 0)
-                chips(listOf("Solid", "Gradient", "Picture"), t) { Cfg.set(a, "bg_type", it); render() }
-                if (t != 2) colorRow(if (t == 1) "Top color" else "Background color", ThemeStore.bg1(a)) { Cfg.set(a, "bg1", it); render() }
+                chips(listOf("Solid", "Gradient", "Picture", "Video"), t.coerceIn(0, 3)) { Cfg.set(a, "bg_type", it); render() }
+                if (t != 2 && t != 3) colorRow(if (t == 1) "Top color" else "Background color", ThemeStore.bg1(a)) { Cfg.set(a, "bg1", it); render() }
                 if (t == 1) colorRow("Bottom color", ThemeStore.bg2(a)) { Cfg.set(a, "bg2", it); render() }
                 if (t == 2) {
                     button("Choose a picture") {
@@ -319,9 +323,24 @@ class MainActivity : Activity() {
                         i.addCategory(Intent.CATEGORY_OPENABLE); i.type = "image/*"
                         a.startActivityForResult(i, reqImg)
                     }
+                    button("Use current phone wallpaper (snapshot)") {
+                        val ok = ThemeStore.importCurrentWallpaper(a)
+                        Toast.makeText(a, if (ok) "Current wallpaper snapshot applied" else "Could not read current wallpaper", Toast.LENGTH_SHORT).show()
+                        render()
+                    }
                     button("Remove picture") { ThemeStore.imageFile(a).delete(); Cfg.set(a, "bg_type", 0); render() }
                     slider("Darken picture", 0, 80, Cfg.i(a, "img_dim", 35), { "$it%" }) { Cfg.set(a, "img_dim", it) }
                     if (!ThemeStore.imageFile(a).exists()) note("No picture chosen yet.")
+                }
+                if (t == 3) {
+                    button("Choose looping video") {
+                        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        i.addCategory(Intent.CATEGORY_OPENABLE); i.type = "video/*"
+                        a.startActivityForResult(i, reqVideo)
+                    }
+                    button("Remove video") { ThemeStore.videoFile(a).delete(); Cfg.set(a, "bg_type", 0); render() }
+                    slider("Darken video", 0, 80, Cfg.i(a, "img_dim", 35), { "$it%" }) { Cfg.set(a, "img_dim", it) }
+                    note(if (ThemeStore.videoFile(a).exists()) "Video ready: loops silently behind the clock while the AOD is open." else "Choose an MP4 video (up to 100 MB). Video playback uses extra battery.")
                 }
             })
             p.addView(card("Colors") {
