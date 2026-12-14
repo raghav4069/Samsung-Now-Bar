@@ -47,6 +47,17 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@style/AodTheme" />
 
+        <service
+            android:name=".AodTileService"
+            android:label="AOD"
+            android:icon="@drawable/ic_nowbar"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service android:name=".NowBarService" android:exported="false" />
 
         <service
