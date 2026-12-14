@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -201,7 +203,34 @@ class AodActivity : Activity() {
             root.addView(credit, lp)
         }
 
-        root.setOnClickListener { if (pill?.expanded == true) pill?.collapse() else exit() }
+        // A simple upward gesture hands control back to Samsung's genuine secure lock screen.
+        val gesture = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (pill?.expanded == true) pill?.collapse() else showSystemLockScreen()
+                return true
+            }
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 != null && e1.y - e2.y > dp(70) && kotlin.math.abs(velocityY) > dp(250)) {
+                    showSystemLockScreen()
+                    return true
+                }
+                return false
+            }
+        })
+        root.setOnTouchListener { _, event -> gesture.onTouchEvent(event) }
+
+        val lockHint = TextView(this)
+        lockHint.text = "↑  Swipe up for lock screen"
+        lockHint.textSize = 13f
+        lockHint.gravity = Gravity.CENTER
+        lockHint.setTextColor((fgColor and 0x00FFFFFF) or (0xB8 shl 24))
+        lockHint.setPadding(dp(18), dp(10), dp(18), dp(10))
+        lockHint.setOnClickListener { showSystemLockScreen() }
+        val hintLp = FrameLayout.LayoutParams(wrap, wrap, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        hintLp.bottomMargin = dp(34)
+        root.addView(lockHint, hintLp)
+
         setContentView(root)
 
         registerReceiver(closer, IntentFilter().apply {
@@ -240,6 +269,9 @@ class AodActivity : Activity() {
     override fun onBackPressed() { exit() }
 
     private fun exit() { Session.suppress = true; finish() }
+
+    /** Finishes only this AOD window; Android's real PIN/pattern/fingerprint keyguard remains underneath. */
+    private fun showSystemLockScreen() { Session.suppress = true; finish() }
 
     private fun refreshPill() {
         val p = pill ?: return
