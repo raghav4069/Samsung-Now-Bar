@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -42,6 +43,7 @@ class AodActivity : Activity() {
     private var thought: TextView? = null
     private var backgroundVideo: VideoView? = null
     private var videoReady = false
+    private var leavingToLockScreen = false
     private val stateListener: () -> Unit = { refreshPill() }
 
     private val closer = object : BroadcastReceiver() {
@@ -231,7 +233,12 @@ class AodActivity : Activity() {
         hintLp.bottomMargin = dp(34)
         root.addView(lockHint, hintLp)
 
+        root.alpha = 0f
         setContentView(root)
+        // Soft fade-in and slight upward settle when the AOD appears.
+        root.animate().alpha(1f).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+        content.translationY = dp(16).toFloat()
+        content.animate().translationY(0f).setDuration(360).setInterpolator(DecelerateInterpolator()).start()
 
         registerReceiver(closer, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
@@ -271,7 +278,18 @@ class AodActivity : Activity() {
     private fun exit() { Session.suppress = true; finish() }
 
     /** Finishes only this AOD window; Android's real PIN/pattern/fingerprint keyguard remains underneath. */
-    private fun showSystemLockScreen() { Session.suppress = true; finish() }
+    private fun showSystemLockScreen() {
+        if (leavingToLockScreen || isFinishing) return
+        leavingToLockScreen = true
+        Session.suppress = true
+        // Animate the AOD upward, then reveal Samsung's genuine secure keyguard.
+        window.decorView.animate().translationY(-window.decorView.height.toFloat())
+            .alpha(0f)
+            .setDuration(230)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { finish() }
+            .start()
+    }
 
     private fun refreshPill() {
         val p = pill ?: return
