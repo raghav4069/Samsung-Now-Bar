@@ -15,6 +15,10 @@ shows `e: file:///...` errors, send them and they will be fixed.
   roundness, 5 fonts, live preview.
 - **Clean tabbed menu**: Home · Display · Thoughts · Themes · Now Bar · Tools · About (credits).
 
+## Animated background notes
+- A selected MP4 loops silently behind the AOD clock and Now Bar while the AOD activity is visible. Playback pauses when the activity pauses and stops when it closes. Video uses more battery than a still background; use a short, low-resolution clip on the Galaxy J8.
+- Android does not provide ordinary apps with a way to display another live-wallpaper service's running animation as a background surface. **Use current phone wallpaper** therefore imports a still snapshot of the currently visible system wallpaper; it cannot mirror its ongoing animation.
+
 ## Limits (Android 10)
 Apps cannot draw over or replace Samsung's secure lock screen, and this one never tries. The display is a normal
 `showWhenLocked` activity: no PIN pad, never dismisses the keyguard itself; any touch closes it and the real lock screen is
